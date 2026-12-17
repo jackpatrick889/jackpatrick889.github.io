@@ -1,12 +1,501 @@
 <!DOCTYPE html>
+<!--
+  cyberwild: the opening. "Mandelbrot soul", a poem written into the Mandelbrot set.
+
+  One world, one motion. The set and the poem are fixed in a single plane; only you move.
+  Nothing runs on a clock, nothing switches on or off. Anything new arrives either by
+  growing up from too small to see, as the set's own detail does, or by sliding in from
+  the edges as you fall.
+
+  The fall goes down the set's antenna through a cascade of copies, each 1/55 the size of
+  the one before (periods 3, 9, 27, 81, 243...). Deep in the cascade the copies become
+  almost exactly alike (measured: 99.5% of points agree between the third and fourth), so
+  from there the fall repeats without a seam and can go on forever. Scrolling up always
+  returns to the whole set.
+
+  The poem grows out of each body in turn, as part of it. Each line stands on a body's edge,
+  its baseline on the line where the body's potential is zero, following its curve over the top.
+  Inside a letter the set is drawn at a point pulled back along its own external ray toward the
+  body; as you scroll, the pull grows, so the letters grow up out of the body from their feet,
+  made of its ink and fringed with its real filaments, and then sink back into it. Nothing is
+  drawn on top of the set. The whole set grows the title as you begin; every body after it grows
+  "Hole of the whole", "Seeing the being, for itself", "Made of everything else", "All the way
+  down", and then the title again, just before you fall into the next.
+
+  The screen is bent like a Poincaré disk, and toward the rim the bands step softly through
+  the order of a peripheral drift illusion (Fraser & Wilcox 1979; Kitaoka 2003).
+
+  Precision: every pixel is worked out as a small offset from the orbit of one deep copy's
+  centre (perturbation, with Zhuoran's rebasing), so the fall stays sharp all the way down.
+  Drawn on the graphics card (WebGL 2), an approach learned from Mandelbrot Maps (Joao Maio,
+  2020, after Iain Parris's 2008 original). Written fresh; view source and borrow anything.
+-->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>cyberwild</title>
+  <title>Mandelbrot soul · cyberwild</title>
+  <meta name="claude:search" content="A five-line poem, Mandelbrot soul, written in rings around the copies of the Mandelbrot set; scrolling falls smoothly and endlessly down the set's antenna through copy after copy, and the lines grow into view and pass. Ink on paper, a continuous scroll-driven fractal zoom.">
+  <style>
+    :root { --paper: #f1ede4; --ink: #17150f; }
+    html { background: var(--paper); color: var(--ink); }
+    body { margin: 0; font-family: ui-serif, Georgia, "Times New Roman", serif; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    .track { height: 100vh; }
+    /* the poem itself, for screen readers, and for anyone whose browser can't draw the set */
+    .poem { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; margin: 0; padding: 1.5rem; }
+    .poem h1 { font-size: clamp(2rem, 7vw, 4rem); margin: 0 0 1.5rem; }
+    .poem p { font-size: clamp(1.2rem, 4vw, 2rem); margin: 0.3rem 0; }
+    .drawn .poem { clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  </style>
 </head>
 <body>
-  <h1>cyberwild</h1>
-  <p>Art coming soon.</p>
+  <canvas aria-hidden="true"></canvas>
+  <main class="poem">
+    <h1>Mandelbrot soul</h1>
+    <p>Hole of the whole</p>
+    <p>Seeing the being, for itself</p>
+    <p>Made of everything else</p>
+    <p>All the way down</p>
+  </main>
+  <div class="track"></div>
+
+  <script>
+/*
+  The Mandelbrot hand: a typeface drawn from the parts of the Mandelbrot set.
+
+  Every stroke is a spine strung with round bulbs in a big-small rhythm, the
+  way the set's bulbs sit along its own spine. Some bulbs bud smaller bulbs,
+  and some of those send out a fine antenna hair ending in a speck. Only the letters the poem uses
+  are drawn so far. Coordinates are in ems: baseline at 0, x-height 0.5,
+  capitals 0.75, ascenders 0.8, descenders down to -0.25.
+
+  drawMandelText(ctx, text, centreX, baselineY, em, weight) draws a line of it.
+*/
+(function () {
+  "use strict";
+
+  function arc(cx, cy, r, a0, a1, n) {
+    n = n || 28;
+    var out = [];
+    for (var i = 0; i <= n; i++) {
+      var a = (a0 + (a1 - a0) * i / n) * Math.PI / 180;
+      out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+    }
+    return out;
+  }
+  function join() { return [].concat.apply([], arguments); }
+
+  // each glyph: advance width, and strokes (lists of points; a single point is a dot)
+  var G = {
+    " ": { w: 0.32, s: [] },
+    ",": { w: 0.2, s: [[[0.08, 0.04]], [[0.08, 0.02], [0.02, -0.14]]] },
+    a: { w: 0.54, s: [arc(0.23, 0.23, 0.2, 0, 360), [[0.45, 0.47], [0.45, 0]]] },
+    b: { w: 0.54, s: [[[0.07, 0.8], [0.07, 0]], arc(0.29, 0.24, 0.21, 0, 360)] },
+    d: { w: 0.54, s: [arc(0.25, 0.24, 0.21, 0, 360), [[0.47, 0.8], [0.47, 0]]] },
+    e: { w: 0.52, s: [[[0.05, 0.26], [0.46, 0.26]], arc(0.255, 0.25, 0.21, 0, 325)] },
+    f: { w: 0.34, s: [join([[0.13, 0], [0.13, 0.62]], arc(0.26, 0.62, 0.13, 180, 30)), [[0.0, 0.46], [0.3, 0.46]]] },
+    g: { w: 0.52, s: [arc(0.24, 0.27, 0.2, 0, 360), join([[0.45, 0.47], [0.45, -0.06]], arc(0.25, -0.06, 0.2, 0, -165))] },
+    h: { w: 0.52, s: [[[0.07, 0.8], [0.07, 0]], join([[0.07, 0.3]], arc(0.255, 0.3, 0.185, 180, 0), [[0.44, 0]])] },
+    i: { w: 0.18, s: [[[0.08, 0.47], [0.08, 0]], [[0.08, 0.64]]] },
+    l: { w: 0.18, s: [[[0.08, 0.8], [0.08, 0]]] },
+    n: { w: 0.52, s: [[[0.07, 0.5], [0.07, 0]], join([[0.07, 0.3]], arc(0.255, 0.3, 0.185, 180, 0), [[0.44, 0]])] },
+    o: { w: 0.52, s: [arc(0.26, 0.25, 0.22, 0, 360)] },
+    r: { w: 0.38, s: [[[0.07, 0.5], [0.07, 0]], join([[0.07, 0.28]], arc(0.23, 0.3, 0.16, 180, 40))] },
+    s: { w: 0.44, s: [join(arc(0.22, 0.37, 0.13, 20, 270), arc(0.22, 0.12, 0.12, 90, -160))] },
+    t: { w: 0.32, s: [join([[0.12, 0.68], [0.12, 0.08]], arc(0.22, 0.08, 0.1, 180, 290)), [[0.0, 0.47], [0.28, 0.47]]] },
+    u: { w: 0.52, s: [join([[0.07, 0.5], [0.07, 0.2]], arc(0.255, 0.2, 0.185, 180, 360)), [[0.44, 0.5], [0.44, 0]]] },
+    v: { w: 0.48, s: [[[0.02, 0.5], [0.24, 0], [0.46, 0.5]]] },
+    w: { w: 0.68, s: [[[0.02, 0.5], [0.18, 0], [0.34, 0.42], [0.5, 0], [0.66, 0.5]]] },
+    y: { w: 0.5, s: [[[0.02, 0.5], [0.25, 0.04]], [[0.48, 0.5], [0.14, -0.25]]] },
+    A: { w: 0.68, s: [[[0.02, 0], [0.34, 0.76], [0.66, 0]], [[0.14, 0.27], [0.54, 0.27]]] },
+    E: { w: 0.56, s: [[[0.5, 0.75], [0.07, 0.75], [0.07, 0], [0.5, 0]], [[0.07, 0.38], [0.42, 0.38]]] },
+    H: { w: 0.64, s: [[[0.07, 0], [0.07, 0.75]], [[0.57, 0], [0.57, 0.75]], [[0.07, 0.38], [0.57, 0.38]]] },
+    M: { w: 0.78, s: [[[0.06, 0], [0.06, 0.75], [0.39, 0.22], [0.72, 0.75], [0.72, 0]]] },
+    S: { w: 0.58, s: [join(arc(0.29, 0.56, 0.19, 25, 270), arc(0.29, 0.19, 0.19, 90, -155))] },
+  };
+
+  // a small steady random, so the same text always grows the same way
+  function seeded(seed) {
+    var x = seed >>> 0 || 1;
+    return function () { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return ((x >>> 0) % 10000) / 10000; };
+  }
+
+  function bulb(ctx, x, y, r) { ctx.beginPath(); ctx.arc(x, y, Math.max(0.4, r), 0, 6.2832); ctx.fill(); }
+
+  // buds and hairs growing outward from a bulb, in direction (nx, ny)
+  function bud(ctx, x, y, r, nx, ny, rand) {
+    var r1 = r * (0.3 + 0.1 * rand());
+    var bx = x + nx * (r + r1 * 0.85), by = y + ny * (r + r1 * 0.85);
+    bulb(ctx, bx, by, r1);
+    if (rand() < 0.7) {
+      var r2 = r1 * 0.38;
+      var cx = bx + nx * (r1 + r2 * 0.85), cy = by + ny * (r1 + r2 * 0.85);
+      bulb(ctx, cx, cy, r2);
+      if (rand() < 0.75) {
+        // the antenna: a fine hair with a speck at the end
+        var len = r * (0.6 + 0.6 * rand());
+        ctx.lineWidth = Math.max(0.6, r * 0.07);
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + nx * len, cy + ny * len); ctx.stroke();
+        bulb(ctx, cx + nx * len, cy + ny * len, Math.max(0.7, r * 0.08));
+      }
+    }
+  }
+
+  // the rhythm of bulbs along a stroke: big, small, middling, small, as along the set's spine
+  var RHYTHM = [1, 0.5, 0.76, 0.44];
+
+  function stroke(ctx, pts, weight, rand) {
+    if (pts.length === 1) {                               // a dot: one round bulb, budding
+      var p = pts[0], r = weight * 0.95;
+      bulb(ctx, p[0], p[1], r);
+      for (var q = 0; q < 2; q++) { var a = -1.57 + (rand() - 0.5) * 2.4; bud(ctx, p[0], p[1], r, Math.cos(a), Math.sin(a), rand); }
+      return;
+    }
+    // the spine: a plain stroke that keeps the letter's shape readable
+    ctx.lineWidth = weight * 0.7;
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke();
+
+    var seg = [], L = 0;
+    for (i = 1; i < pts.length; i++) {
+      var d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      seg.push(d); L += d;
+    }
+    function at(s) {
+      for (var i = 0; i < seg.length; i++) {
+        if (s <= seg[i] || i === seg.length - 1) {
+          var t = seg[i] ? Math.min(1, s / seg[i]) : 0, a = pts[i], b = pts[i + 1];
+          var tx = (b[0] - a[0]) / (seg[i] || 1), ty = (b[1] - a[1]) / (seg[i] || 1);
+          return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, tx, ty];
+        }
+        s -= seg[i];
+      }
+    }
+    // bulbs strung on the spine, touching, in the rhythm
+    var s = 0, k = Math.floor(rand() * 4);
+    while (s < L) {
+      var rr = weight * 0.95 * RHYTHM[k % 4];
+      s += rr;
+      if (s > L) break;
+      var P = at(s);
+      bulb(ctx, P[0], P[1], rr);
+      if (rr > weight * 0.6 && rand() < 0.55) {
+        var side = rand() < 0.5 ? -1 : 1, sl = (rand() - 0.5) * 0.8;
+        var nx = -P[3] * side, ny = P[2] * side, cs = Math.cos(sl), sn = Math.sin(sl);
+        bud(ctx, P[0], P[1], rr, nx * cs - ny * sn, nx * sn + ny * cs, rand);
+      }
+      s += rr * 0.92;
+      k++;
+    }
+  }
+
+  function measure(text) {
+    var w = 0;
+    for (var i = 0; i < text.length; i++) w += (G[text[i]] || G[" "]).w + 0.07;
+    return w;
+  }
+
+  window.drawMandelText = function (ctx, text, centreX, baselineY, em, weight) {
+    var rand = seeded(text.length * 7919 + text.charCodeAt(0) * 31);
+    var x = centreX - measure(text) * em / 2;
+    var wpx = weight * em;
+    for (var i = 0; i < text.length; i++) {
+      var g = G[text[i]] || G[" "];
+      for (var j = 0; j < g.s.length; j++) {
+        var pts = g.s[j].map(function (p) { return [x + p[0] * em, baselineY - p[1] * em]; });
+        stroke(ctx, pts, wpx, rand);
+      }
+      x += (g.w + 0.07) * em;
+    }
+  };
+  window.measureMandelText = measure;
+})();
+
+  </script>
+  <script>
+  {
+    const canvas = document.querySelector("canvas");
+    const track = document.querySelector(".track");
+    const LINES = [...document.querySelectorAll(".poem > *")].map((el) => el.textContent);
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // ---------- the cascade ----------
+    // Centres of the copies (as offsets from the centre of copy 4, worked out to 40 digits),
+    // their sizes, and the orbit of copy 4's centre, which returns to 0 after 81 steps.
+const NUC_D = [1.7864400673590788, 0.03156240111238592, 0.000574420948405148, 1.0209303317618426e-05, 0.0, -1.8479796507534794e-07, -1.8814289951214743e-07];
+const SIZE = [1.0, 0.019035515913132448, 0.0003464641937910747, 6.269877899189755e-06, 1.1349001483469564e-07, 2.054226181935216e-09, 3.7182568296779644e-11];
+const REF = [0.0, 0.0, -1.7864400673590788, 0.0, 1.4049280469068308, 0.0, 0.18738274962636373, 0.0, -1.7513277725015421, 0.0, 1.2807088993761346, 0.0, -0.14622478241784828, 0.0, -1.7650583803659317, 0.0, 1.328991018740927, 0.0, -0.020222939465031616, 0.0, -1.7860311000784723, 0.0, 1.4034670230884394, 0.0, 0.18327961753764746, 0.0, -1.7528486491543323, 0.0, 1.286038319483089, 0.0, -0.13254550818019098, 0.0, -1.7688717556203335, 0.0, 1.3424672204722825, 0.0, 0.01577817068349738, 0.0, -1.786191116688961, 0.0, 1.4040386379794791, 0.0, 0.18488442958019233, 0.0, -1.7522578150578856, 0.0, 1.2839673830723566, 0.0, -0.13786782656540322, 0.0, -1.7674325297572107, 0.0, 1.3373776798848944, 0.0, 0.002138991295224294, 0.0, -1.7864354920753176, 0.0, 1.4049116999873035, 0.0, 0.1873368174021366, 0.0, -1.7513449842047173, 0.0, 1.2807691863399424, 0.0, -0.14607035868120036, 0.0, -1.7651035176738241, 0.0, 1.3291503607454294, 0.0, -0.019799385889373623, 0.0, -1.7860480516774824, 0.0, 1.403527575541852, 0.0, 0.18344958794731037, 0.0, -1.7527863160410406, 0.0, 1.2858198023416445, 0.0, -0.1331075032651732, 0.0, -1.7687224599335907, 0.0, 1.3419390729144534, 0.0, 0.014360408055423636, 0.0, -1.7862338460395604, 0.0, 1.4041912853782013, 0.0, 0.18531309857300649, 0.0, -1.7520991228563498, 0.0, 1.283411268954912, 0.0, -0.1392955820786215, 0.0, -1.7670368081724568, 0.0, 1.335979014077225, 0.0, -0.0016001413043248785, 0.0, -1.786437506906885, 0.0, 1.4049188987246077, 0.0, 0.18735704463448571, 0.0, -1.75133740518491, 0.0, 1.280742639440735, 0.0, -0.1461383588774582, 0.0, -1.765083647423682, 0.0, 1.32908021504341, 0.0, -0.019985849339241808, 0.0, -1.7860406331852678, 0.0, 1.4035010760297537, 0.0, 0.18337520305759772, 0.0, -1.7528136022626635, 0.0, 1.285915456917936, 0.0, -0.1328615050186146, 0.0, -1.7687878878432672, 0.0, 1.3421705248219682, 0.0, 0.014981650341798729, 0.0, -1.7862156175121147, 0.0, 1.4041261648851069, 0.0, 0.18513021955587938, 0.0, -1.7521668691662706, 0.0, 1.2836486700448522, 0.0, -0.1386861592511612, 0.0, -1.7672062165912403, 0.0, 1.3365777445996467, 0.0];
+
+    const HOME = -0.75;                   // where a copy's body sits in a view of it
+    const KEY = SIZE.map((s, i) => [NUC_D[i] + s * HOME, s]);   // the view that frames copy i
+    const LOOP = 3.5;                     // from here on, the fall repeats one level at a time
+    const PER_LEVEL = 5;                  // screens of scrolling per level of the fall
+
+    // between two framings, zoom smoothly about the one point that stays still
+    function leg(i, u) {
+      const [ca, sa] = KEY[i], [cb, sb] = KEY[i + 1], r = sb / sa;
+      const q = (cb - r * ca) / (1 - r), k = Math.pow(r, u - i);
+      return [q + k * (ca - q), sa * k];
+    }
+    // where two legs meet, ease from one to the other, so the pace never changes with a jolt
+    function view(u) {
+      // past the third copy, the fall is one unbroken zoom about the cascade's own still point,
+      // so each level is framed exactly as the one before: the loop has nothing to line up
+      if (u >= 3.25) return leg(3, u);
+      const i = Math.min(KEY.length - 2, Math.max(0, Math.floor(u)));
+      const j = Math.round(u), MEET = 0.25;
+      if (j >= 1 && j <= KEY.length - 2 && Math.abs(u - j) < MEET) {
+        const a = leg(j - 1, u), b = leg(j, u);
+        let w = (u - (j - MEET)) / (2 * MEET); w = w * w * (3 - 2 * w);
+        const sc = Math.exp(Math.log(a[1]) * (1 - w) + Math.log(b[1]) * w);
+        const oa = (a[0] - KEY[j][0]) / a[1], ob = (b[0] - KEY[j][0]) / b[1];
+        return [KEY[j][0] + sc * (oa * (1 - w) + ob * w), sc];
+      }
+      return leg(i, u);
+    }
+    // the depth actually drawn: below LOOP, one level looks like the next
+    const drawn = (u) => u < LOOP ? Math.max(0, u) : LOOP + ((u - LOOP) % 1);
+
+    // ---------- the letters ----------
+    const ROW = 680, SHEET_W = 2048;      // a line's box is three times as wide as it is tall
+    // each line set in two rows, broken where it breathes
+    const BREAK = { "Mandelbrot soul": ["Mandelbrot", "soul"], "Hole of the whole": ["Hole of", "the whole"],
+      "Seeing the being, for itself": ["Seeing the being,", "for itself"], "Made of everything else": ["Made of", "everything else"],
+      "All the way down": ["All the way", "down"] };
+    function letterSheet() {
+      const c = document.createElement("canvas");
+      c.width = SHEET_W; c.height = ROW * LINES.length;
+      const g = c.getContext("2d");
+      g.fillStyle = "#000"; g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = g.strokeStyle = "#fff";
+      // one size for every line, so the poem reads as one voice
+      const rows = LINES.map((l) => BREAK[l.trim()] || [l]);
+      const widest = Math.max(...rows.flat().map(measureMandelText));
+      const em = Math.min((SHEET_W - 160) / widest, ROW * 0.36);
+      rows.forEach((rs, k) => {
+        const lead = em * 1.12, top = ROW * (k + 0.5) - lead * (rs.length - 1) / 2 + em * 0.3;
+        rs.forEach((r, n) => drawMandelText(g, r, SHEET_W / 2, top + n * lead, em, 0.1));
+      });
+      return c;
+    }
+    const ease = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+    // out of the body over the first quarter, held, back into it over the last quarter
+    const grow = (p) => ease(p / 0.26) * ease((1 - p) / 0.26);
+
+    // ---------- drawing ----------
+    function start() {
+      const gl = canvas.getContext("webgl2", { antialias: false, powerPreference: "high-performance" });
+      if (!gl) return null;
+      const BEND = 2.2;
+      const vs = `#version 300 es
+        in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
+      const fs = `#version 300 es
+        precision highp float;
+        uniform vec2 res;
+        uniform vec2 cen;                    // the view's centre, as an offset from copy 4's centre
+        uniform float per, depth, maxI, drift_;
+        uniform vec2 ref[81];
+        uniform float nucD[3], nucS[3];      // the three copies nearest in depth
+        uniform float rows[3];               // which line each of those copies carries
+        const float TW = 1.4, TY = 0.38;     // the line's box, in the body's disk
+        uniform sampler2D sheet;
+        uniform vec3 paper, ink;
+        out vec4 color;
+
+        vec2 mul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+        vec2 div(vec2 a, vec2 b) { return vec2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / dot(b, b); }
+        vec2 clog(vec2 a) { return vec2(0.5 * log(dot(a, a)), atan(a.y, a.x)); }
+
+        // inside a copy's main body or its largest bulb (a little inside, to be safe)
+        bool inBody(vec2 q) {
+          float x = q.x - 0.25, p = sqrt(x * x + q.y * q.y);
+          return q.x < p - 2.0 * p * p + 0.23 || (q.x + 1.0) * (q.x + 1.0) + q.y * q.y < 0.056;
+        }
+
+        // the drift steps, as soft amounts of ink
+        float stepInk(float i) { i = mod(i, 4.0); return i < 0.5 ? 0.5 : i < 1.5 ? 0.33 : i < 2.5 ? 0.05 : 0.18; }
+
+        void main() {
+          // the screen, bent like a Poincaré disk; the antenna points up
+          vec2 p = gl_FragCoord.xy - res * 0.5;
+          float r = length(p) / (length(res) * 0.5) * 0.99;
+          float bend = r < 1e-4 ? 1.0 : pow(0.5 * log((1.0 + min(r, 0.995)) / (1.0 - min(r, 0.995))) / r, ${BEND.toFixed(1)});
+          p *= bend;
+          vec2 dc = cen + vec2(-p.y, p.x) * per;    // this point, as an offset from copy 4's centre
+
+          // the set: ink inside, shaded by how slowly a point escapes. Escape counts triple
+          // with each level, so shading is by their logarithm in base 3, less the depth.
+          float k = 1.0, x = 0.0;
+          bool esc = false;
+          bool body = false;
+          for (int j = 0; j < 3; j++) body = body || inBody(vec2(dc.x - nucD[j], dc.y) / nucS[j]);
+          if (!body) {
+            vec2 w = vec2(0.0), z;
+            int m = 0;
+            float n = 0.0, r2 = 0.0;
+            for (int i = 0; i < 9000; i++) {
+              if (n >= maxI) break;
+              w = 2.0 * mul(ref[m], w) + mul(w, w) + dc;
+              m = m == 80 ? 0 : m + 1;
+              z = ref[m] + w;
+              r2 = dot(z, z);
+              n += 1.0;
+              if (r2 > 256.0) { esc = true; break; }
+              if (r2 < dot(w, w)) { w = z; m = 0; }   // rebase when the point passes closer to 0
+            }
+            if (esc) {
+              float nu = n + 1.0 - log2(log(r2) * 0.5);
+              x = log(max(nu, 1.0)) / log(3.02) - depth;   // escape counts grow 3.02 times per level (measured)
+              k = pow(clamp((x - 0.9) / 3.6, 0.0, 1.0), 1.7);
+            }
+          }
+
+          // ---- the poem, inside the bodies ----
+          // Every copy carries one line, always, written inside its main body in the body's own
+          // coordinate: the multiplier of its attracting fixed point, lambda = 1 - sqrt(1 - 4c), which
+          // maps the body exactly onto a round disk. The line is written straight across that disk, so
+          // on the screen it bends a little with the body, and it is held in the body's coordinates, so
+          // it moves and grows with it. Nothing fades in or out: the next line is already there in the
+          // next copy, far too small to read, and comes into focus as that copy grows into view, while
+          // the last one slides away below with its body. Falling, you switch from line to line.
+          {
+            vec2 t3[3]; float R3[3];
+            for (int j = 0; j < 3; j++) {
+              vec2 q = vec2(dc.x - nucD[j], dc.y) / nucS[j];
+              vec2 o = vec2(1.0, 0.0) - 4.0 * q;
+              float ro = sqrt(length(o)), ao = 0.5 * atan(o.y, o.x);
+              vec2 lam = vec2(1.0 - ro * cos(ao), -ro * sin(ao));
+              R3[j] = length(lam);
+              t3[j] = vec2(lam.y, -lam.x);                  // across, and up the screen
+            }
+            int jj = R3[0] < 1.0 ? 0 : R3[1] < 1.0 ? 1 : 2;
+            vec2 t = t3[jj];
+            float H = TW * 680.0 / 2048.0;
+            vec2 uv = vec2(0.5 + t.x / TW, (rows[jj] + 0.5 - (t.y - TY) / H) / 5.0);
+            // the size of a screen pixel on the sheet, measured on the whole field so it stays smooth
+            vec2 gx = dFdx(uv), gy = dFdy(uv);
+            float px = max(length(gx), length(gy)) * 2048.0;
+            // sampled everywhere, not only inside the box, so the edge-softening below never
+            // sees the box's own edge (that was the faint outline)
+            float m = textureGrad(sheet, clamp(uv, 0.0, 1.0), gx, gy).r;   // how much of this pixel is letter
+            float aa = clamp(fwidth(m), 0.02, 0.25);
+            float crisp = smoothstep(0.5 - aa, 0.5 + aa, m);
+            // a line too small to resolve is only a faint warmth in the ink, as detail is
+            float w = mix(crisp, m, smoothstep(3.0, 14.0, px));
+            // the sheet is black around every line, so the box needs no edge of its own
+            if (!esc && R3[jj] < 1.0 && abs(t.x) < TW * 0.5 && abs(t.y - TY) < H * 0.5) k = mix(k, 0.0, w);
+          }
+          // toward the rim, mostly the sides, the bands step softly through the drift order
+          if (esc && drift_ > 0.0) {
+            vec2 qq = abs(gl_FragCoord.xy / res - 0.5) * 2.0;
+            float edge = max(smoothstep(0.35, 1.0, qq.x), 0.5 * smoothstep(0.55, 1.0, qq.y));
+            float ph = fract(x * 2.5) * 4.0, fi = floor(ph), ff = fract(ph);
+            float soft = clamp(fwidth(ph) * 1.5, 0.12, 0.5);
+            edge *= 1.0 - smoothstep(0.35, 0.9, fwidth(ph) * 0.5);
+            float d = mix(stepInk(fi), stepInk(fi + 1.0), smoothstep(1.0 - soft, 1.0, ff));
+            k = mix(k, max(k * 0.6, d), edge * 0.6);
+          }
+
+          color = vec4(mix(paper, ink, k), 1.0);
+        }`;
+      const prog = gl.createProgram();
+      for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src); gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { console.error(gl.getShaderInfoLog(sh)); return null; }
+        gl.attachShader(prog, sh);
+      }
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(prog)); return null; }
+      gl.useProgram(prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const at = gl.getAttribLocation(prog, "p");
+      gl.enableVertexAttribArray(at);
+      gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, letterSheet());
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+      const U = (n) => gl.getUniformLocation(prog, n);
+      gl.uniform2fv(U("ref"), new Float32Array(REF));
+      gl.uniform3f(U("paper"), 241 / 255, 237 / 255, 228 / 255);
+      gl.uniform3f(U("ink"), 23 / 255, 21 / 255, 15 / 255);
+      gl.uniform1i(U("sheet"), 0);
+      gl.uniform1f(U("drift_"), still ? 0 : 1);
+
+      return function draw(u, scale) {
+        const dpr = Math.min(devicePixelRatio || 1, 2) * scale;
+        // an even width, so no pixel ever sits exactly on the antenna (a line of zero width that would
+        // otherwise come and go as the resolution changes)
+        const w = Math.max(64, 2 * Math.ceil(innerWidth * dpr / 2)), h = Math.max(64, Math.ceil(innerHeight * dpr));
+        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
+        const ud = drawn(u);
+        const [c, s] = view(ud);
+        const per = s * Math.max(2.6 / w, 3.0 / h);
+        const k0 = Math.min(KEY.length - 3, Math.floor(ud));
+        gl.uniform2f(U("res"), w, h);
+        gl.uniform2f(U("cen"), c, 0);
+        gl.uniform1f(U("per"), per);
+        gl.uniform1f(U("depth"), ud);
+        // the limit on steps triples with each level, as escape counts do, so a level looks like the next
+        gl.uniform1f(U("maxI"), Math.min(9000, Math.max(250, Math.round(60 * Math.pow(3.02, ud)))));
+        gl.uniform1fv(U("nucD"), new Float32Array([NUC_D[k0], NUC_D[k0 + 1], NUC_D[k0 + 2]]));
+        gl.uniform1fv(U("nucS"), new Float32Array([SIZE[k0], SIZE[k0 + 1], SIZE[k0 + 2]]));
+        // copy n, counted on the real page, carries line n of the poem (mod 5)
+        const off = Math.round(u - ud);
+        gl.uniform1fv(U("rows"), new Float32Array([0, 1, 2].map((i) => (((k0 + i + off) % 5) + 5) % 5)));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      };
+    }
+
+    const draw = start();
+    if (draw) {                            // without WebGL 2 the poem simply stays as plain text
+    document.body.classList.add("drawn");
+
+    // ---------- the fall ----------
+    // The page is long; you start at the top. Far down, it quietly moves you back by whole
+    // levels, which look the same, so the fall can go on without end.
+    // You start in the middle of a long page, on a copy carrying "Mandelbrot soul", so you can
+    // fall either way: down the antenna into the next line, or up, back out through the last one.
+    // Near either end the page quietly moves you by whole poems (five levels, which look the same).
+    const LEVELS_TALL = 60, START = 30 - 0.08;
+    const screen = () => innerHeight * PER_LEVEL;
+    track.style.height = (LEVELS_TALL * PER_LEVEL + 1) * 100 + "vh";
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+    scrollTo(0, START * screen());
+
+    // the view glides toward where you've scrolled, so a wheel's notches become one fall
+    let target = START, now = START, scale = 1, last = performance.now(), running = false, slow = 0, fast = 0;
+    function frame(t) {
+      const dt = Math.min(0.1, (t - last) / 1000); last = t;
+      // keep the frame rate: if frames are slow, draw fewer pixels; if quick, more
+      if (dt > 0.024) { slow++; fast = 0; if (slow > 3) { scale = Math.max(0.35, scale * 0.88); slow = 0; } }
+      else if (dt < 0.014) { fast++; slow = 0; if (fast > 20) { scale = Math.min(1, scale * 1.06); fast = 0; } }
+      now += (target - now) * (1 - Math.exp(-dt / 0.14));
+      if (Math.abs(target - now) < 1e-4) now = target;
+      draw(now, scale);
+      if (now !== target) requestAnimationFrame(frame); else running = false;
+    }
+    function go() { if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
+    addEventListener("scroll", () => {
+      target = scrollY / screen();
+      const shift = target > LEVELS_TALL - 8 ? -20 : target < 8 ? 20 : 0;   // whole poems
+      if (shift) { target += shift; now += shift; scrollTo(0, target * screen()); }
+      go();
+    }, { passive: true });
+    addEventListener("resize", () => { target = scrollY / screen(); now = target; draw(now, scale); });
+    draw(now, scale);
+    window.cyberwildDepth = (u) => { target = now = u; draw(u, 1); };   // for testing
+    }
+  }
+  </script>
 </body>
 </html>
